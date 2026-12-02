@@ -61,17 +61,26 @@
   .touch-controls{
     position:fixed; inset:0; pointer-events:none; z-index:10; display:none;
   }
+  .touch-stick-zone{
+    position:absolute; left:0; bottom:0; width:50%; height:50%;
+    pointer-events:auto; touch-action:none;
+    -webkit-user-select:none; user-select:none;
+    -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none;
+  }
   .touch-stick,.touch-fire{
     position:absolute; pointer-events:auto; touch-action:none;
     -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent;
     box-sizing:border-box;
   }
   .touch-stick{
-    left:max(12px,env(safe-area-inset-left));
-    bottom:max(12px,env(safe-area-inset-bottom));
+    left:0; top:0; transform:translate(-50%,-50%);
     width:82px;height:82px; border:3px solid #321016;
     border-radius:6px; background:#09090d;
     box-shadow:0 0 0 2px #8d1b2b, 0 0 14px rgba(212,31,47,.22), inset 0 0 0 2px #16080b;
+    pointer-events:none; opacity:0; visibility:hidden;
+  }
+  .touch-stick.active{
+    opacity:1; visibility:visible;
   }
   .touch-stick:before,.touch-stick:after{
     content:'';position:absolute;background:#321016;pointer-events:none;
@@ -117,7 +126,7 @@
 
   @media (orientation:landscape) and (max-height:520px){
     .touch-controls{display:block}
-    .touch-stick{width:86px;height:86px;left:max(16px,env(safe-area-inset-left));bottom:max(16px,env(safe-area-inset-bottom))}
+    .touch-stick{width:86px;height:86px}
     .touch-fire{width:82px;height:82px;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom))}
     .touch-heal{width:64px;height:56px;right:max(16px,env(safe-area-inset-right));bottom:calc(max(16px,env(safe-area-inset-bottom)) + 92px)}
     .touch-stick-knob{width:32px;height:32px;margin:-16px}
@@ -319,6 +328,7 @@ body.portrait-play #c{width:min(96vw, calc((var(--vvh, 100dvh) - 165px) * 40 / 2
 </div>
 
 <div class="touch-controls" id="touchControls">
+  <div class="touch-stick-zone" id="touchStickZone"></div>
   <div class="touch-stick" id="touchStick"><div class="touch-stick-knob" id="touchKnob"></div></div>
   <button class="touch-heal" id="touchHeal" type="button">ХИЛ</button>
   <button class="touch-fire" id="touchFire" type="button">ОГОНЬ</button>
@@ -1332,7 +1342,8 @@ addEventListener('keydown',function(e){
 addEventListener('keyup',function(e){setMoveKey(e.code,false);});
 
 // сенсор: джойстик + кнопка огня
-var joyId=null,joyOX=0,joyOY=0,joyDX=0,joyDY=0;
+var joyId=null,joyOX=0,joyOY=0,joyDX=0,joyDY=0,stickTouchId=null;
+var extStickZone=document.getElementById('touchStickZone');
 var extStick=document.getElementById('touchStick');
 var extKnob=document.getElementById('touchKnob');
 var extFire=document.getElementById('touchFire');
@@ -1345,6 +1356,10 @@ restartGameBtn.addEventListener('click',function(e){
 });
 function syncRestartButton(){ if(restartGameBtn) restartGameBtn.classList.toggle('visible',state==='win'); }
 function updateFireVisibility(){
+  if(extStickZone){
+    extStickZone.style.display=(state==='play') ? 'block' : 'none';
+    if(state!=='play') resetExtStick();
+  }
   if(extFire){
     var show=(state==='play' && (isBossLevel() || hasShocker()));
     extFire.style.display=(show ? 'flex' : 'none');
@@ -1357,7 +1372,19 @@ function updateFireVisibility(){
   updateCursorStyle();
 }
 
+function openFloatingStick(clientX,clientY){
+  joyOX=clientX; joyOY=clientY;
+  joyDX=0; joyDY=0;
+  if(extStick){
+    extStick.style.left=joyOX+'px';
+    extStick.style.top=joyOY+'px';
+    extStick.classList.add('active');
+  }
+  if(extKnob){extKnob.style.left='50%';extKnob.style.top='50%';}
+}
 function resetExtStick(){
+  stickTouchId=null;
+  if(extStick){extStick.classList.remove('active');}
   if(extKnob){extKnob.style.left='50%';extKnob.style.top='50%';}
 }
 function startTap(){
@@ -1420,12 +1447,14 @@ if('PointerEvent' in window){
 }
 
 function updateStickFromPoint(clientX,clientY){
-  var r=extStick.getBoundingClientRect();
-  var ax=clientX-(r.left+r.width/2), ay=clientY-(r.top+r.height/2);
-  var l=Math.hypot(ax,ay), max=r.width*0.34, m=Math.min(l,max)/max;
+  var ax=clientX-joyOX, ay=clientY-joyOY;
+  var w=(extStick && extStick.offsetWidth) ? extStick.offsetWidth : 82;
+  var l=Math.hypot(ax,ay), max=w*0.34, m=Math.min(l,max)/max;
   if(l>1){joyDX=ax/l*m;joyDY=ay/l*m;}else{joyDX=joyDY=0;}
-  extKnob.style.left=(50+joyDX*34)+'%';
-  extKnob.style.top=(50+joyDY*34)+'%';
+  if(extKnob){
+    extKnob.style.left=(50+joyDX*34)+'%';
+    extKnob.style.top=(50+joyDY*34)+'%';
+  }
 }
 function extStickStart(e){
   if(e && e.pointerType==='touch' && isTouchDevice) return;
@@ -1435,8 +1464,8 @@ function extStickStart(e){
   if(state!=='play'){startTap();return;}
   if(joyId!==null) return;
   joyId=(e.pointerId!==undefined)?e.pointerId:'ext';
-  if(e.pointerId!==undefined){try{extStick.setPointerCapture(e.pointerId);}catch(err){}}
-  updateStickFromPoint(e.clientX,e.clientY);
+  if(e.pointerId!==undefined){try{extStickZone.setPointerCapture(e.pointerId);}catch(err){}}
+  openFloatingStick(e.clientX,e.clientY);
 }
 function extStickMove(e){
   if(joyId===null) return;
@@ -1448,11 +1477,11 @@ function extStickEnd(e){
   if(e && e.pointerId!==undefined && e.pointerId!==joyId) return;
   joyId=null;joyDX=joyDY=0;resetExtStick();
 }
-extStick.addEventListener('pointerdown',extStickStart);
-extStick.addEventListener('pointermove',extStickMove);
-extStick.addEventListener('pointerup',extStickEnd);
-extStick.addEventListener('pointercancel',extStickEnd);
-extStick.addEventListener('lostpointercapture',extStickEnd);
+extStickZone.addEventListener('pointerdown',extStickStart);
+extStickZone.addEventListener('pointermove',extStickMove);
+extStickZone.addEventListener('pointerup',extStickEnd);
+extStickZone.addEventListener('pointercancel',extStickEnd);
+extStickZone.addEventListener('lostpointercapture',extStickEnd);
 
 extFire.addEventListener('pointerdown',function(e){
   if(e && e.pointerType==='touch' && isTouchDevice) return;
@@ -1472,7 +1501,7 @@ function extFireEnd(e){
 extFire.addEventListener('pointerup',extFireEnd);
 extFire.addEventListener('pointercancel',extFireEnd);
 extFire.addEventListener('lostpointercapture',extFireEnd);
-extStick.addEventListener('contextmenu',function(e){e.preventDefault();});
+extStickZone.addEventListener('contextmenu',function(e){e.preventDefault();});
 extFire.addEventListener('contextmenu',function(e){e.preventDefault();});
 if(extHeal){
   extHeal.addEventListener('pointerdown',function(e){
@@ -3274,7 +3303,7 @@ function updateBoss(dt){
           banner='КАЛАНДРОВЫЙ ТЕРМОПРЕСС — ПОСЛЕДНИЙ ТИРАЖ'; bannerT=3.2;
           return;
         }else{
-          promoCode=makePromo(); state='win'; banner='ЧТО НИБУДЬ ЕЩЁ ПРИДУМАЕМ'; bannerT=0; jingle();
+          promoCode=makePromo(); state='win'; clearHeldControls(); updateFireVisibility(); banner='ЧТО НИБУДЬ ЕЩЁ ПРИДУМАЕМ'; bannerT=0; jingle();
           setTimeout(function(){beep(1046,0.5,'square',0.15);},450);
         }
       }
@@ -3762,7 +3791,7 @@ function updateRoof(dt){
         boss.path=null;boss.navT=0;boss.spd=0;boss.windup=0;
       }
       if(boss.hp<=0){
-        xp+=50; finishRun(); state='win'; banner=''; jingle();
+        xp+=50; finishRun(); state='win'; clearHeldControls(); updateFireVisibility(); banner=''; jingle();
           return;
       }
     }
@@ -5165,7 +5194,7 @@ requestAnimationFrame(loop);
 // Native TouchEvent multi-touch for iOS Safari (avoids pointercancel drops)
 (function(){
   if(!isTouchDevice) return;
-  var stickTouchId=null, fireTouchId=null;
+  var fireTouchId=null;
 
   function findTouch(list,id){
     for(var i=0;i<list.length;i++){
@@ -5174,7 +5203,7 @@ requestAnimationFrame(loop);
     return null;
   }
 
-  extStick.addEventListener('touchstart',function(e){
+  extStickZone.addEventListener('touchstart',function(e){
     if(state==='win' || isOverlayBlocking()) return;
     e.preventDefault(); initAudio();
     mouse.active=false; mouse.down=false; updateCursorStyle();
@@ -5184,10 +5213,10 @@ requestAnimationFrame(loop);
     if(!t0) return;
     stickTouchId=t0.identifier;
     joyId='t'+stickTouchId;
-    updateStickFromPoint(t0.clientX,t0.clientY);
+    openFloatingStick(t0.clientX,t0.clientY);
   },{passive:false});
 
-  extStick.addEventListener('touchmove',function(e){
+  extStickZone.addEventListener('touchmove',function(e){
     if(stickTouchId===null) return;
     var t0=findTouch(e.touches,stickTouchId) || findTouch(e.changedTouches,stickTouchId);
     if(!t0) return;
@@ -5201,8 +5230,8 @@ requestAnimationFrame(loop);
     e.preventDefault();
     stickTouchId=null; joyId=null; joyDX=0; joyDY=0; resetExtStick();
   }
-  extStick.addEventListener('touchend',endStickTouch,{passive:false});
-  extStick.addEventListener('touchcancel',endStickTouch,{passive:false});
+  extStickZone.addEventListener('touchend',endStickTouch,{passive:false});
+  extStickZone.addEventListener('touchcancel',endStickTouch,{passive:false});
 
   extFire.addEventListener('touchstart',function(e){
     if(state==='win' || isOverlayBlocking()) return;
