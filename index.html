@@ -3462,7 +3462,8 @@ function updateNight(dt){
   updateOldPresses(dt);
   updateFlashlightFlicker(dt);
   // Тонер на первой карте садится ещё на 30% быстрее: 1.209 -> 1.5717 ед./сек.
-  battery-=dt*2.6405; if(battery<0)battery=0; // расход фонарика (+40% и +20%)
+  var aimDrainMul=((isMobilePlatform() || isMobileControls()) && aimActive) ? 1.4 : 1;
+  battery-=dt*2.6405*aimDrainMul; if(battery<0)battery=0; // расход фонарика (+40% при зажатии правого стика на мобильной версии)
 
   // свечи
   candles.forEach(function(c){
